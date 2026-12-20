@@ -1,0 +1,117 @@
+# Dependabot auto-merge (ELLO-02 pilot). Enables GitHub-native auto-merge for
+# eligible Dependabot patch/minor PRs. It does NOT merge: GitHub merges only
+# after every required check on the base branch (incl. `tests`) passes.
+# Runs on `pull_request` (never pull_request_target); PR code is never checked out.
+# Disable: delete this file, or turn off "Allow auto-merge" in repo settings.
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  automerge:
+    name: automerge-eligibility
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REPO: ${{ github.repository }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - name: Fetch Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Collect changed files and branch-protection state (API only, no checkout)
+        id: facts
+        run: |
+          set -euo pipefail
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          {
+            echo "files<<EOF_FILES"
+            echo "$files"
+            echo "EOF_FILES"
+          } >> "$GITHUB_OUTPUT"
+          base="$BASE_REF"
+          req=false
+          if gh api "repos/$REPO/rules/branches/$base" \
+              --jq '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | index("tests") != null' 2>/dev/null | grep -qx true; then req=true; fi
+          if [ "$req" = false ] && gh api "repos/$REPO/branches/$base/protection/required_status_checks" \
+              --jq '((.contexts // []) + [(.checks // [])[].context]) | index("tests") != null' 2>/dev/null | grep -qx true; then req=true; fi
+          echo "required_check=$req" >> "$GITHUB_OUTPUT"
+
+      - name: Policy decision
+        id: policy
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          ACTOR: ${{ github.actor }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DEPS_JSON: ${{ steps.meta.outputs.updated-dependencies-json }}
+          FILES: ${{ steps.facts.outputs.files }}
+          REQUIRED_CHECK: ${{ steps.facts.outputs.required_check }}
+        run: |
+          # --- policy (pure: env in, decision out; fixture-tested) ---
+          ALLOW_RE='(^|/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$'
+          ALLOW_ECOSYSTEMS_RE='^npm_and_yarn$'
+          DENY_RE='^\.github/|(^|/)(Dockerfile[^/]*|vercel\.json|netlify\.toml|wrangler\.toml|CODEOWNERS|\.vercel/.*)$|governance|deploy|permission|secret'
+          hold() { echo "decision=hold" >> "${GITHUB_OUTPUT:-/dev/stdout}"; echo "reason=$1" >> "${GITHUB_OUTPUT:-/dev/stdout}"; exit 0; }
+          [ "${AUTHOR:-}" = "dependabot[bot]" ] || hold "PR author is not dependabot[bot]"
+          [ "${ACTOR:-}" = "dependabot[bot]" ] || hold "triggering actor is not dependabot[bot]"
+          [ -n "${HEAD_REPO:-}" ] && [ "${HEAD_REPO}" = "${BASE_REPO:-}" ] || hold "head repo differs from base repo (fork)"
+          [ -n "${DEFAULT_BRANCH:-}" ] && [ "${BASE_REF:-}" = "${DEFAULT_BRANCH}" ] || hold "base branch is not the default branch"
+          n=$(printf '%s' "${DEPS_JSON:-}" | jq -e 'if type=="array" then length else 0 end' 2>/dev/null || echo 0)
+          [ "$n" -gt 0 ] || hold "no dependency metadata"
+          bad=$(printf '%s' "$DEPS_JSON" | jq -r '[.[] | select((.updateType // "") != "version-update:semver-patch" and (.updateType // "") != "version-update:semver-minor") | "\(.dependencyName) (\(.updateType // "unknown"))"] | join(", ")')
+          [ -z "$bad" ] || hold "not all updates are patch/minor: $bad"
+          eco=$(printf '%s' "$DEPS_JSON" | jq -r --arg re "$ALLOW_ECOSYSTEMS_RE" '[.[] | select((.packageEcosystem // "") | test($re) | not) | .packageEcosystem] | unique | join(", ")')
+          [ -z "$eco" ] || hold "ecosystem not allowed: $eco"
+          [ -n "${FILES:-}" ] || hold "no changed files reported"
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            if printf '%s' "$f" | grep -Eq "$DENY_RE"; then hold "sensitive path changed: $f"; fi
+            printf '%s' "$f" | grep -Eq "$ALLOW_RE" || hold "file outside dependency allowlist: $f"
+          done <<< "$FILES"
+          [ "${REQUIRED_CHECK:-false}" = "true" ] || hold "base branch does not require the 'tests' check"
+          echo "decision=merge" >> "${GITHUB_OUTPUT:-/dev/stdout}"
+          echo "reason=eligible" >> "${GITHUB_OUTPUT:-/dev/stdout}"
+
+      - name: Enable auto-merge (waits for required checks)
+        if: steps.policy.outputs.decision == 'merge'
+        run: |
+          set -euo pipefail
+          gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+          gh pr edit "$PR_URL" --remove-label automerge-held 2>/dev/null || true
+
+      - name: Hold for manual review
+        if: steps.policy.outputs.decision != 'merge'
+        env:
+          REASON: ${{ steps.policy.outputs.reason }}
+        run: |
+          set -euo pipefail
+          already=$(gh pr view "$PR_URL" --json labels --jq '[.labels[].name] | index("automerge-held") != null')
+          gh label create automerge-held --color D93F0B --description "Dependabot PR needs manual review" 2>/dev/null || true
+          gh pr edit "$PR_URL" --add-label automerge-held
+          if [ "$already" != "true" ]; then
+            gh pr comment "$PR_URL" --body "Auto-merge held: ${REASON}. Manual review needed."
+          fi
