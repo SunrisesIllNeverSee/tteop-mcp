@@ -5,13 +5,15 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
-    # Patch + minor in one PR; majors stay separate (manual). Eligible PRs are
+    # Separate patch and minor groups; majors stay ungrouped (manual). Eligible PRs are
     # auto-merged by dependabot-automerge.yml once the required `tests` check passes.
     groups:
-      minor-and-patch:
+      patch:
+        update-types:
+          - patch
+      minor:
         update-types:
           - minor
-          - patch
   - package-ecosystem: github-actions
     directory: /
     schedule:
