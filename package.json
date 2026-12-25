@@ -1,6 +1,6 @@
 {
   "name": "tteop-mcp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "mcpName": "io.github.SunrisesIllNeverSee/tteop-mcp",
   "description": "Production MCP server for TTEOP \u2014 Token Telemetry Evaluation Operator Protocol. Build, validate, and describe TTEOP telemetry envelopes via the Model Context Protocol.",
   "type": "module",
