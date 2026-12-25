@@ -109,21 +109,21 @@ npm start
 
 ## Distribution status and release order
 
-`tteop-mcp@0.2.0` is currently published to npm and listed in the MCP Registry and Glama. Release `0.2.1` repairs source/package provenance, upgrades the exact protocol dependency to `tteop-spec@0.1.5-draft`, and adds release hardening.
+Release `0.2.2` ships the reviewed MCP SDK and zod versions that clear the known high-severity advisories in `0.2.1`, and bundles the runtime dependencies so installs get exactly those versions. Check `npm view tteop-mcp version` for what is currently published.
 
 The required release order is:
 
 1. Confirm `tteop-spec@0.1.5-draft` is available from npm.
-2. Merge the `tteop-mcp@0.2.1` release commit with every required check green.
-3. Run the manual **Release npm package** workflow. It publishes with npm provenance and creates GitHub release `v0.2.1` at the same commit.
-4. Confirm `npm view tteop-mcp@0.2.1 gitHead` equals the GitHub release commit.
+2. Merge the `tteop-mcp@0.2.2` release commit with every required check green.
+3. Run the manual **Release npm package** workflow. It publishes with npm provenance and creates GitHub release `v0.2.2` at the same commit.
+4. Confirm `npm view tteop-mcp@0.2.2 gitHead` equals the GitHub release commit.
 5. Publish the matching `server.json` to the MCP Registry:
    ```bash
    mcp-publisher login
    mcp-publisher publish
    ```
-6. Confirm the MCP Registry and Glama show version `0.2.1` and all four tools.
-7. From a clean directory, run `npx -y tteop-mcp@0.2.1 --version` and a real MCP client invocation.
+6. Confirm the MCP Registry and Glama show version `0.2.2` and all four tools.
+7. From a clean directory, run `npx -y tteop-mcp@0.2.2 --version` and a real MCP client invocation.
 
 Never publish from an uncommitted working tree. Package version, lockfile, `server.json`, Git tag, GitHub release, npm `gitHead`, and MCP Registry version must identify the same release.
 
