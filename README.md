@@ -1,5 +1,7 @@
 # tteop-mcp
 
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/SunrisesIllNeverSee/tteop-mcp?utm_source=badge)
+
 Production MCP server for **TTEOP** — Token Telemetry Evaluation Operator Protocol.
 
 Build, validate, and describe TTEOP telemetry envelopes via the Model Context Protocol. Powered by the official [MCP TypeScript SDK v2](https://github.com/modelcontextprotocol/typescript-sdk) and the [`tteop-spec`](https://github.com/SunrisesIllNeverSee/otep-spec) reference implementation.
@@ -90,12 +92,19 @@ npm run test:packaged       # packaged tarball test
 npm run test:release        # package/lockfile/registry version agreement
 npm run test:all            # complete local release gate
 
+# Run benchmarks (tinybench; measured by CodSpeed in CI)
+npm run bench
+
 # Run with MCP Inspector
 npm run inspect
 
 # Start the server
 npm start
 ```
+
+## Benchmarks
+
+`bench/bench.mjs` sends real JSON-RPC requests to a server built by `createServer()` over the SDK's in-memory transport. It covers each of the four tools (valid and invalid inputs), `tools/list`, and a full session (server creation, `initialize`, `tools/list`). The [CodSpeed workflow](.github/workflows/codspeed.yml) runs `npm run bench` in CPU simulation mode on every pull request and on `main`, and reports performance changes on the pull request.
 
 ## Acceptance criteria
 
