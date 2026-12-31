@@ -14,6 +14,7 @@
     "test:packaged": "node test/test-packaged-tarball.mjs",
     "test:release": "node test/test-release-metadata.mjs",
     "test:all": "npm test && npm run test:packaged && npm run test:release",
+    "bench": "node bench/bench.mjs",
     "prepack": "npm run test:release"
   },
   "keywords": [
@@ -59,5 +60,9 @@
     "@modelcontextprotocol/server",
     "tteop-spec",
     "zod"
-  ]
+  ],
+  "devDependencies": {
+    "@codspeed/tinybench-plugin": "6.1.1",
+    "tinybench": "6.2.6"
+  }
 }
